@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="bn"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FULSUTI FOOTBALL ACADEMY – ACCOUNT MANAGEMENT SYSTEM</title>
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--g:#0b7a43;--n:#0c2448;--bg:#f3f7f5;--c:#fff;--l:#d5e2dc;--r:#b3261e}
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 'Hind Siliguri',sans-serif;background:var(--bg);color:var(--n)}
+header{background:var(--n);color:#fff;padding:12px 16px;display:flex;gap:10px;align-items:center}
+header img{height:44px}header b{flex:1}
+nav{display:flex;overflow-x:auto;background:var(--g)}
+nav button{background:none;border:0;border-radius:0;white-space:nowrap;padding:12px 16px}
+nav .on{background:#fff;color:var(--g)}
+main{max-width:1100px;margin:auto;padding:16px}
+button,input,select,textarea{font:inherit;padding:9px 12px;border-radius:6px;border:1px solid var(--l)}
+button{background:var(--g);color:#fff;cursor:pointer;border-color:var(--g)}
+button.d{background:var(--r);border-color:var(--r)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.stats div{background:var(--c);padding:12px;border-left:5px solid var(--g)}
+.stats strong{display:block;font-size:1.4rem}
+.stats .big{grid-column:1/-1;background:var(--g);color:#fff;border-color:var(--n)}.big strong{font-size:2.2rem}
+.wrap{overflow-x:auto;background:var(--c)}table{width:100%;border-collapse:collapse}
+th,td{padding:8px;border-bottom:1px solid var(--l);text-align:left;vertical-align:top}th{background:#e3efe9}
+a{color:var(--g);cursor:pointer;font-weight:600}
+dialog{border:0;border-radius:10px;width:min(440px,94vw);padding:18px}
+dialog label{display:block;margin-bottom:8px}dialog input,dialog select,dialog textarea{width:100%}
+#login{max-width:340px;margin:12vh auto;padding:16px;display:grid;gap:10px}
+[hidden]{display:none!important}
+@media print{header button,nav,.row,button,.np{display:none!important}body{background:#fff}header{color:#000;background:#fff}}
+</style></head><body>
+<form id="login"><h2>FULSUTI FOOTBALL ACADEMY</h2>
+<input id="em" type="email" placeholder="ইমেইল" required>
+<input id="pw" type="password" placeholder="পাসওয়ার্ড" required>
+<button>লগইন করুন</button></form>
+<div id="app" hidden>
+<header><img id="logo" alt="" hidden><b>FULSUTI FOOTBALL ACADEMY<br><small>হিসাব ব্যবস্থাপনা</small></b><button id="out">লগআউট</button></header>
+<nav id="nav"></nav><main id="main"></main></div>
+<dialog id="dlg"></dialog>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="config.js"></script>
+<script>
+const URL_=window.ENV?.url, KEY=window.ENV?.key;
+if(!URL_||!KEY){document.body.textContent='কনফিগারেশন পাওয়া যায়নি। Environment variable সেট করে আবার deploy করুন।';throw Error('config missing')}
+
+const db=supabase.createClient(URL_,KEY),$=s=>document.querySelector(s);
+const INC=['ব্যক্তিগত ডোনেশন','মাসিক চাঁদা','খেলোয়াড়দের বেতন','প্রতিষ্ঠানের অনুদান','টুর্নামেন্ট থেকে আয়','অন্যান্য আয়'];
+const EXP=['খেলার সামগ্রী ক্রয়','জার্সি ও পোশাক','মাঠ ভাড়া ও পরিচর্যা','টুর্নামেন্ট আয়োজন','যাতায়াত','খাবার ও পানীয়','পুরস্কার ও মেডেল','অন্যান্য খরচ'];
+const TYPES=['ডোনেটকারী','সদস্য','খেলোয়াড়','অন্যান্য'];
+let M=[],T=[],edit=false,page='dash',pid=null,F={},shown=[];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const tk=n=>'৳'+Number(n).toLocaleString('bn-BD',{maximumFractionDigits:2});
+const bn=n=>Number(n).toLocaleString('bn-BD');
+const dt=d=>{const x=new Date(d+'T00:00');return x.toLocaleDateString('bn-BD')+'<br><small>'+x.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'})+'</small>'};
+const sum=a=>a.reduce((s,t)=>s+Math.round(t.amount*100),0)/100;
+const mem=id=>M.find(m=>m.id===id);
+const who=t=>mem(t.member_id)?.name||t.party||'';
+const opts=(a,v,first)=>(first?`<option value="">${first}</option>`:'')+a.map(x=>{const[k,l]=Array.isArray(x)?x:[x,x];return`<option value="${esc(k)}" ${k===v?'selected':''}>${esc(l)}</option>`}).join('');
+const phone=s=>s.replace(/[০-৯]/g,d=>'০১২৩৪৫৬৭৮৯'.indexOf(d)).replace(/\D/g,'').replace(/^88/,'');
+const ok=r=>{if(r.error){alert(r.error.code==='23505'?'এই মোবাইল নম্বরে আগে থেকেই প্রোফাইল আছে।':r.error.code==='23503'?'লেনদেন থাকায় প্রোফাইলটি মোছা যাবে না।':'সমস্যা: '+r.error.message);throw r.error}return r.data};
+
+async function all(t){let a=[],d;do{d=ok(await db.from(t).select('*').order('created_at').order('id').range(a.length,a.length+999));a=a.concat(d)}while(d.length===1000);return a}
+async function load(){
+ [M,T]=await Promise.all([all('members'),all('tx')]);
+ T.sort((a,b)=>a.date.localeCompare(b.date));
+ const s=ok(await db.from('settings').select('logo'))[0];
+ if(s?.logo){$('#logo').src=s.logo;$('#logo').hidden=false}
+ render();
+}
+async function start(){
+ const{data:{session}}=await db.auth.getSession();
+ $('#login').hidden=!!session;$('#app').hidden=!session;if(!session)return;
+ const a=ok(await db.from('admins').select('role'))[0];
+ if(!a){alert('এই অ্যাকাউন্টের অনুমতি নেই।');await db.auth.signOut();return location.reload()}
+ edit=a.role==='editor';await load();
+}
+$('#login').onsubmit=async e=>{e.preventDefault();const r=await db.auth.signInWithPassword({email:$('#em').value,password:$('#pw').value});r.error?alert('ইমেইল বা পাসওয়ার্ড ভুল।'):start()};
+$('#out').onclick=async()=>{await db.auth.signOut();location.reload()};
+
+const PAGES={dash:'ড্যাশবোর্ড',members:'প্রোফাইল',ledger:'লেনদেন ও রিপোর্ট',admin:'সেটিংস'};
+const go=(p,id)=>{page=p;pid=id;F={};render()};
+const btn=(label,call,cls='')=>`<button class="${cls}" onclick="${call}">${label}</button>`;
+const adds=()=>edit?`<div class="row">${btn('+ আয়',"txForm('income')")}${btn('+ ব্যয়',"txForm('expense')",'d')}${btn('+ প্রোফাইল','memForm()')}</div>`:'';
+
+function table(list){
+ shown=list;const i=list.filter(t=>t.kind==='income'),x=list.filter(t=>t.kind==='expense');
+ return`<p>আয় <b>${tk(sum(i))}</b>, ব্যয় <b>${tk(sum(x))}</b>, ব্যালেন্স <b>${tk(sum(i)-sum(x))}</b></p><div class="wrap"><table><tr><th>তারিখ</th><th>বিবরণ</th><th>আয়</th><th>ব্যয়</th><th class="np"></th></tr>${list.map(t=>`<tr><td>${dt(t.date)}</td><td><b>${esc(t.category)}</b><br>${t.member_id?`<a onclick="go('profile','${t.member_id}')">${esc(who(t))}</a>`:esc(who(t))}<br><small>${t.kind==='income'?'গ্রহণকারী':'খরচকারী'}: ${esc(t.handler)}<br>${esc(t.note)}</small></td><td>${t.kind==='income'?tk(t.amount):'—'}</td><td>${t.kind==='expense'?tk(t.amount):'—'}</td><td class="np">${t.receipt?btn('রসিদ',`receipt('${t.id}')`):''} ${edit?btn('সম্পাদনা',`txForm('${t.kind}','${t.id}')`)+' '+btn('মুছুন',`del('tx','${t.id}')`,'d'):''}</td></tr>`).join('')||'<tr><td colspan="5">কোনো লেনদেন নেই।</td></tr>'}</table></div>`;
+}
+const exportBar=()=>`<div class="row">${btn('প্রিন্ট / PDF','window.print()')}${btn('Excel ডাউনলোড','excel()')}</div>`;
+
+function render(){
+ $('#nav').innerHTML=Object.entries(PAGES).map(([k,v])=>btn(v,`go('${k}')`,k===page?'on':'')).join('');
+ const m=$('#main'),inc=T.filter(t=>t.kind==='income'),exp=T.filter(t=>t.kind==='expense');
+ const cat=(...i)=>inc.filter(t=>i.some(n=>t.category===INC[n]));
+ if(page==='dash'){
+  const don=cat(0,3);
+  m.innerHTML=adds()+`<div class="stats"><div class="big">বর্তমান ব্যালেন্স<strong>${tk(sum(inc)-sum(exp))}</strong></div>${[['মোট আয়',tk(sum(inc))],['মোট ব্যয়',tk(sum(exp))],['মোট ডোনেশন',tk(sum(don))],['মোট চাঁদা',tk(sum(cat(1)))],['খেলোয়াড়দের বেতন',tk(sum(cat(2)))],['ডোনেটকারী',bn(new Set(don.map(t=>t.member_id)).size)],['মোট লেনদেন',bn(T.length)]].map(([a,b])=>`<div>${a}<strong>${b}</strong></div>`).join('')}</div><h3>সাম্প্রতিক লেনদেন</h3>`+table(T.slice(-10).reverse());
+ }else if(page==='members'){
+  m.innerHTML=adds()+`<div class="row"><input id="q" placeholder="নাম বা মোবাইল দিয়ে খুঁজুন"></div><div class="wrap"><table id="ml"></table></div>`;
+  const list=()=>{const q=$('#q').value.toLowerCase();$('#ml').innerHTML='<tr><th>নাম</th><th>ধরন</th><th>মোট দিয়েছেন</th><th>বার</th></tr>'+M.filter(x=>x.name.toLowerCase().includes(q)||(phone(q)&&x.phone.includes(phone(q)))).map(x=>{const a=inc.filter(t=>t.member_id===x.id);return`<tr><td><a onclick="go('profile','${x.id}')">${esc(x.name)}</a><br><small>${esc(x.phone)}</small></td><td>${x.type}</td><td>${tk(sum(a))}</td><td>${bn(a.length)}</td></tr>`}).join('')};
+  $('#q').oninput=list;list();
+ }else if(page==='profile'){
+  const p=mem(pid);if(!p)return go('members');
+  const a=T.filter(t=>t.member_id===pid);
+  m.innerHTML=`<h2>${esc(p.name)}</h2><p>${p.type}<br>মোবাইল: ${esc(p.phone)}<br>ঠিকানা: ${esc(p.address)}<br>মোট দিয়েছেন: <b>${tk(sum(a.filter(t=>t.kind==='income')))}</b>, ${bn(a.filter(t=>t.kind==='income').length)} বার</p>${edit?`<div class="row">${btn('+ টাকা গ্রহণ',`txForm('income',null,'${pid}')`)}${btn('সম্পাদনা',`memForm('${pid}')`)}${btn('মুছুন',`del('members','${pid}')`,'d')}</div>`:''}`+exportBar()+table(a);
+ }else if(page==='ledger'){
+  m.innerHTML=adds()+`<div class="row">
+<select id="per">${opts([['d','দৈনিক'],['m','মাসিক'],['y','বাৎসরিক']],F.per,'সব সময়')}</select><input id="day" type="date" value="${F.day||today()}">
+<select id="kind">${opts([['income','আয়'],['expense','ব্যয়']],F.kind,'আয় ও ব্যয়')}</select><select id="cat">${opts([...INC,...EXP],F.cat,'সব খাত')}</select>
+<input id="min" type="number" placeholder="সর্বনিম্ন ৳" value="${F.min||''}"><input id="max" type="number" placeholder="সর্বোচ্চ ৳" value="${F.max||''}"><input id="s" placeholder="নাম / বিবরণ" value="${esc(F.s)}"></div>`+exportBar()+'<div id="res"></div>';
+  const run=()=>{['per','day','kind','cat','min','max','s'].forEach(k=>F[k]=$('#'+k).value);
+   const n={d:10,m:7,y:4}[F.per];
+   $('#res').innerHTML=`<p>${n?'সময়কাল: '+F.day.slice(0,n):'সকল সময়'} ${esc(F.cat)}</p>`+table(T.filter(t=>(!n||t.date.slice(0,n)===F.day.slice(0,n))&&(!F.kind||t.kind===F.kind)&&(!F.cat||t.category===F.cat)&&(!F.min||t.amount>=+F.min)&&(!F.max||t.amount<=+F.max)&&(who(t)+' '+(t.note||'')).toLowerCase().includes(F.s.toLowerCase())))};
+  m.querySelectorAll('input,select').forEach(e=>e.oninput=run);run();
+ }else{
+  m.innerHTML=(edit?`<p><label>একাডেমির লোগো (২০০ KB এর মধ্যে) <input type="file" accept="image/*" onchange="setLogo(this.files[0])"></label></p>`:'')+`<div class="row">${btn('ব্যাকআপ ডাউনলোড','backup()')}</div>`+(edit?`<p><label>ব্যাকআপ থেকে পুনরুদ্ধার <input type="file" accept=".json" onchange="restore(this.files[0])"></label></p>`:'')+`<div class="row">${btn('পরিবর্তনের ইতিহাস দেখুন','history_()')}</div><div id="log" class="wrap"></div>`;
+ }
+}
+const today=()=>new Date().toLocaleDateString('en-CA');
+
+function dialog(title,html,save){
+ const d=$('#dlg');d.innerHTML=`<form><h3>${title}</h3>${html}<button>সংরক্ষণ করুন</button> <button type="button" class="d">বাতিল</button></form>`;
+ d.querySelector('.d').onclick=()=>d.close();
+ d.querySelector('form').onsubmit=async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;try{if(await save(new FormData(e.target))!==false){d.close();await load()}}finally{b.disabled=false}};
+ d.showModal();
+}
+const field=(label,name,val,extra='')=>`<label>${label}<input name="${name}" value="${esc(val)}" ${extra}></label>`;
+const select=(label,name,o)=>`<label>${label}<select name="${name}" required>${o}</select></label>`;
+const put=(t,row,id)=>id?db.from(t).update(row).eq('id',id):db.from(t).insert(row);
+
+function memForm(id){
+ const p=mem(id)||{};
+ dialog('প্রোফাইল',field('নাম','name',p.name,'required')+field('মোবাইল নম্বর','phone',p.phone,'required')+field('ঠিকানা','address',p.address)+select('ধরন','type',opts(TYPES,p.type)),async f=>{
+  const r=Object.fromEntries(f);r.name=r.name.trim();r.phone=phone(r.phone);
+  if(r.phone.length<10){alert('সঠিক মোবাইল নম্বর দিন।');return false}
+  if(M.some(x=>x.id!==id&&x.name.toLowerCase()===r.name.toLowerCase())&&!confirm('একই নামের প্রোফাইল আছে। ইনি কি ভিন্ন ব্যক্তি?'))return false;
+  ok(await put('members',r,id));
+ });
+}
+function txForm(kind,id,member){
+ const t=T.find(x=>x.id===id)||{},i=kind==='income';
+ if(i&&!M.length)return alert('আগে একটি প্রোফাইল যুক্ত করুন।');
+ dialog(i?'আয়ের হিসাব':'ব্যয়ের হিসাব',field('টাকার পরিমাণ','amount',t.amount,'type="number" step="0.01" min="0.01" required')+field('তারিখ','date',t.date||today(),'type="date" required')+select('খাত','category',opts(i?INC:EXP,t.category))+
+ (i?select('কে টাকা দিয়েছেন','member_id',opts(M.map(m=>[m.id,m.name+' ('+m.phone+')']),t.member_id||member,'বাছাই করুন')):field('কাকে টাকা দেওয়া হয়েছে','party',t.party,'required'))+
+ field(i?'গ্রহণকারীর নাম':'কে খরচ করেছেন','handler',t.handler,'required')+`<label>বিস্তারিত বিবরণ<textarea name="note">${esc(t.note)}</textarea></label><label>রসিদ / বিলের ছবি<input type="file" name="file" accept="image/*,.pdf"></label>`,async f=>{
+  const file=f.get('file');f.delete('file');
+  const r={...Object.fromEntries(f),kind};
+  if(file.size){const path=crypto.randomUUID()+'.'+file.name.split('.').pop();ok(await db.storage.from('receipts').upload(path,file));r.receipt=path}
+  ok(await put('tx',r,id));
+ });
+}
+async function del(table,id){if(!confirm('নিশ্চিতভাবে মুছবেন?'))return;ok(await db.from(table).delete().eq('id',id));await load()}
+async function receipt(id){const w=open();w.location=ok(await db.storage.from('receipts').createSignedUrl(T.find(t=>t.id===id).receipt,120)).signedUrl}
+function excel(){
+ const w=XLSX.utils.book_new();
+ XLSX.utils.book_append_sheet(w,XLSX.utils.json_to_sheet(shown.map(t=>({তারিখ:t.date,খাত:t.category,নাম:who(t),বিবরণ:t.note||'',আয়:t.kind==='income'?+t.amount:'',ব্যয়:t.kind==='expense'?+t.amount:''}))),'হিসাব');
+ XLSX.writeFile(w,'fulsuti-report-'+today()+'.xlsx');
+}
+function setLogo(f){
+ if(!f||f.size>204800)return alert('২০০ KB এর ছোট ছবি দিন।');
+ const r=new FileReader();r.onload=async()=>{ok(await db.from('settings').upsert({id:1,logo:r.result}));await load()};r.readAsDataURL(f);
+}
+function backup(){
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({members:M,tx:T})],{type:'application/json'}));a.download='fulsuti-backup-'+today()+'.json';a.click();
+}
+async function restore(f){
+ if(!f||!confirm('ব্যাকআপের তথ্য যুক্ত/প্রতিস্থাপন হবে। চালিয়ে যাবেন?'))return;
+ let d;try{d=JSON.parse(await f.text())}catch{return alert('ফাইলটি সঠিক নয়।')}
+ for(const t of['members','tx'])if(d[t]?.length)ok(await db.from(t).upsert(d[t]));
+ alert('পুনরুদ্ধার সম্পন্ন।');await load();
+}
+async function history_(){
+ const a=ok(await db.from('audit').select('*').order('id',{ascending:false}).limit(100));
+ const act={INSERT:'যুক্ত',UPDATE:'সম্পাদনা',DELETE:'মোছা'},tb={members:'প্রোফাইল',tx:'লেনদেন',settings:'সেটিংস'};
+ $('#log').innerHTML='<table><tr><th>সময়</th><th>ব্যবহারকারী</th><th>কাজ</th><th>তথ্য</th></tr>'+a.map(x=>{const r=x.new||x.old;return`<tr><td>${new Date(x.at).toLocaleString('bn-BD')}</td><td>${esc(x.who)}</td><td>${tb[x.tbl]} ${act[x.action]}</td><td>${esc(r.name||r.category||'লোগো')} ${r.amount?tk(r.amount):''}${x.action==='UPDATE'&&x.old.amount!==x.new.amount?' (আগে '+tk(x.old.amount)+')':''}</td></tr>`}).join('')+'</table>';
+}
+start();
+</script></body></html>

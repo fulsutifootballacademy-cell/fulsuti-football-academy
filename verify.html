@@ -1,0 +1,24 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Connection check</title>
+<style>body{font:16px/1.6 sans-serif;max-width:520px;margin:auto;padding:16px}input,button{font:inherit;padding:8px;margin:4px 0;width:100%;box-sizing:border-box}</style>
+<h2>Supabase connection check</h2>
+<form id="f"><input id="e" type="email" placeholder="Admin email" required><input id="p" type="password" placeholder="Password" required><button>Run checks</button></form>
+<ul id="o"></ul>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+const o=document.getElementById('o'),log=(ok,t)=>{const li=document.createElement('li');li.textContent=(ok?'✅ ':'❌ ')+t;o.append(li)};
+document.getElementById('f').onsubmit=async ev=>{ev.preventDefault();o.textContent='';
+try{
+ const r=await fetch(ENV.url+'/auth/v1/settings',{headers:{apikey:ENV.key}});
+ log(r.ok,'Project reachable and key accepted (HTTP '+r.status+')');if(!r.ok)return;
+ log((await r.json()).disable_signup,'Public sign-up is turned off');
+ const db=supabase.createClient(ENV.url,ENV.key,{auth:{persistSession:false}});
+ for(const t of['members','tx','audit']){const x=await db.from(t).select('*').limit(1);log(!x.data?.length,'Logged-out visitor sees no rows in '+t)}
+ const l=await db.auth.signInWithPassword({email:document.getElementById('e').value,password:document.getElementById('p').value});
+ log(!l.error,'Login '+(l.error?l.error.message:'works'));if(l.error)return;
+ const a=await db.from('admins').select('role');log(!!a.data?.length,'Account is authorised: '+(a.data?.[0]?.role||a.error?.message||'not in admins table'));
+ for(const t of['members','tx','settings','audit']){const x=await db.from(t).select('*').limit(1);log(!x.error,'Table '+t+(x.error?': '+x.error.message:' readable'))}
+ await db.auth.signOut();
+}catch(err){log(false,err.message)}};
+</script>
