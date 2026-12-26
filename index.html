@@ -75,7 +75,7 @@ async function start(){
  if(!a){alert('এই অ্যাকাউন্টের অনুমতি নেই।');await db.auth.signOut();return location.reload()}
  edit=a.role==='editor';await load();
 }
-$('#login').onsubmit=async e=>{e.preventDefault();const r=await db.auth.signInWithPassword({email:$('#em').value,password:$('#pw').value});r.error?alert('r.error.message'):start()};
+$('#login').onsubmit=async e=>{e.preventDefault();const r=await db.auth.signInWithPassword({email:$('#em').value,password:$('#pw').value});r.error?alert(r.error.message):start()};
 $('#out').onclick=async()=>{await db.auth.signOut();location.reload()};
 
 const PAGES={dash:'ড্যাশবোর্ড',members:'প্রোফাইল',ledger:'লেনদেন ও রিপোর্ট',admin:'সেটিংস'};
